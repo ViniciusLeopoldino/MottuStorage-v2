@@ -6,45 +6,26 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
-  Keyboard 
+  Keyboard,
+  ScrollView
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { api } from '../services/api';
 import { useTheme } from '../context/ThemeContext';
-
-// --- Interfaces para definir o formato dos dados que a API retorna ---
-interface Veiculo {
-  id: number;
-  placa: string;
-  chassi: string;
-  modelo: string;
-  km: number;
-  contrato: string;
-  ocorrencia: string;
-}
-interface Localizacao {
-  id: number;
-  armazem: string;
-  rua: string;
-  modulo: string;
-  compartimento: string;
-}
-// A API agora retorna um objeto que contém o veículo e, opcionalmente, a localização
-interface ResultadoBusca {
-  veiculo: Veiculo;
-  localizacao?: Localizacao;
-}
+import { Veiculo } from '../types/interfaces'; // Importando a interface correta
 
 export default function Consulta() {
   const theme = useTheme();
   const styles = getStyles(theme);
   const navigation = useNavigation<any>();
 
+  // --- ESTADOS ---
   const [query, setQuery] = useState('');
-  const [resultado, setResultado] = useState<ResultadoBusca | null>(null);
+  const [resultado, setResultado] = useState<Veiculo | null>(null); // Agora o resultado é um Veiculo completo
   const [isLoading, setIsLoading] = useState(false);
   const [mensagem, setMensagem] = useState('');
 
+  // --- FUNÇÃO DE CONSULTA ---
   const handleConsultar = async () => {
     Keyboard.dismiss();
     setMensagem('');
@@ -58,18 +39,25 @@ export default function Consulta() {
     setIsLoading(true);
 
     try {
-      const apiResult = await api.searchVehicle(query);
-      setResultado(apiResult);
+      const veiculoEncontrado = await api.searchVehicle(query);
+      setResultado(veiculoEncontrado);
     } catch (error: any) {
       setResultado(null);
-      setMensagem('Veículo não encontrado.');
+      setMensagem(error.message || 'Veículo não encontrado.');
     } finally {
       setIsLoading(false);
     }
   };
 
+  // --- FUNÇÃO PARA RENDERIZAR UM CAMPO DO RESULTADO ---
+  const renderInfoRow = (label: string, value?: string | number | null) => (
+    <Text style={styles.resultadoTexto}>
+      <Text style={styles.resultadoLabel}>{label}:</Text> {value || 'Não informado'}
+    </Text>
+  );
+
   return (
-    <View style={styles.wrapper}>
+    <ScrollView style={styles.wrapper}>
       <View style={styles.container}>
         <Text style={styles.title}>CONSULTA DE VEÍCULO</Text>
         <TextInput
@@ -93,24 +81,27 @@ export default function Consulta() {
           <Text style={styles.mensagemErro}>{mensagem}</Text>
         )}
 
-        {/* --- AJUSTE AQUI --- */}
-        {/* Acessamos resultado.veiculo para os dados do veículo */}
+        {/* --- EXIBIÇÃO DO RESULTADO ATUALIZADA --- */}
         {resultado && (
           <View style={styles.resultado}>
-            <Text style={styles.resultadoTitulo}>Dados do Veículo:</Text>
-            <Text style={styles.resultadoTexto}>PLACA: {resultado.veiculo.placa}</Text>
-            <Text style={styles.resultadoTexto}>CHASSI: {resultado.veiculo.chassi}</Text>
-            <Text style={styles.resultadoTexto}>MODELO: {resultado.veiculo.modelo}</Text>
+            <Text style={styles.resultadoTitulo}>Dados do Veículo</Text>
+            {renderInfoRow('Placa', resultado.placa)}
+            {renderInfoRow('Chassi', resultado.chassi)}
+            {renderInfoRow('Modelo', resultado.modelo)}
+            {renderInfoRow('Marca', resultado.marca)}
+            {renderInfoRow('Cor', resultado.cor)}
+            {renderInfoRow('KM', resultado.km)}
             
-            {/* Mostra a localização se ela existir */}
-            {resultado.localizacao && (
-              <>
-                <Text style={styles.resultadoTitulo}>Última Localização:</Text>
-                <Text style={styles.resultadoTexto}>
-                  {`${resultado.localizacao.armazem}-${resultado.localizacao.rua}-${resultado.localizacao.modulo}-${resultado.localizacao.compartimento}`}
-                </Text>
-              </>
-            )}
+            <Text style={styles.resultadoTitulo}>Status e Localização</Text>
+            {renderInfoRow('Status', resultado.status_veiculo?.nome)}
+            {renderInfoRow('Localização', resultado.localizacao?.nome_localizacao)}
+            {renderInfoRow('Fornecedor', resultado.fornecedor?.nome)}
+            {renderInfoRow('Tipo', resultado.tipo_veiculo?.nome)}
+
+            <Text style={styles.resultadoTitulo}>Outras Informações</Text>
+            {renderInfoRow('Contrato', resultado.contrato)}
+            {renderInfoRow('Ocorrência', resultado.ocorrencia)}
+            {renderInfoRow('Data de Entrada', new Date(resultado.data_entrada).toLocaleDateString('pt-BR'))}
           </View>
         )}
       </View>
@@ -121,22 +112,23 @@ export default function Consulta() {
         <Text style={styles.backButtonText}>VOLTAR</Text>
       </TouchableOpacity>
       <Text style={styles.footer}>Desenvolvido por DPV-Tech</Text>
-    </View>
+    </ScrollView>
   );
 }
 
 const getStyles = (theme: ReturnType<typeof useTheme>) => StyleSheet.create({
-  wrapper: { flex: 1, backgroundColor: theme.colors.background, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 20, paddingBottom: 30 },
-  container: { width: '100%', alignItems: 'center' },
+  wrapper: { flex: 1, backgroundColor: theme.colors.background },
+  container: { padding: 20, alignItems: 'center' },
   title: { fontSize: 24, fontWeight: 'bold', color: theme.colors.primary, textAlign: 'center', marginBottom: 20 },
   input: { width: '100%', borderWidth: 1, borderColor: theme.colors.primary, borderRadius: 25, paddingVertical: 12, paddingHorizontal: 20, color: theme.colors.text, fontSize: 16, marginBottom: 15 },
   button: { backgroundColor: theme.colors.primary, paddingVertical: 15, borderRadius: 25, alignItems: 'center', marginTop: 10, width: '100%' },
   buttonText: { color: theme.colors.background, fontSize: 16, fontWeight: 'bold' },
-  backButton: { marginTop: 15, padding: 12, borderRadius: 25, borderWidth: 1, borderColor: theme.colors.primary, alignItems: 'center', width: '100%' },
+  backButton: { marginHorizontal: 20, marginTop: 15, padding: 12, borderRadius: 25, borderWidth: 1, borderColor: theme.colors.primary, alignItems: 'center', width: '90%' },
   backButtonText: { color: theme.colors.primary, fontWeight: 'bold', fontSize: 16 },
   resultado: { width: '100%', marginTop: 20, padding: 20, backgroundColor: theme.colors.card, borderRadius: 10, borderColor: theme.colors.primary, borderWidth: 1 },
-  resultadoTitulo: { fontSize: 16, fontWeight: 'bold', marginBottom: 10, color: theme.colors.primary, marginTop: 10 },
-  resultadoTexto: { marginBottom: 5, color: theme.colors.text, fontSize: 14 },
+  resultadoTitulo: { fontSize: 18, fontWeight: 'bold', marginBottom: 10, color: theme.colors.primary, marginTop: 15, borderBottomWidth: 1, borderBottomColor: theme.colors.border, paddingBottom: 5 },
+  resultadoTexto: { marginBottom: 8, color: theme.colors.text, fontSize: 16, lineHeight: 22 },
+  resultadoLabel: { fontWeight: 'bold' },
   mensagemErro: { marginTop: 20, color: theme.colors.error, fontWeight: 'bold', textAlign: 'center' },
-  footer: { position: 'absolute', bottom: 10, textAlign: 'center', color: theme.colors.border, fontSize: 12, width: '100%' },
+  footer: { textAlign: 'center', color: theme.colors.border, fontSize: 12, paddingVertical: 20 },
 });

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -7,29 +7,32 @@ import {
   StyleSheet,
   ScrollView,
   Alert,
-  ActivityIndicator
+  ActivityIndicator,
+  Platform
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNavigation } from '@react-navigation/native';
+import * as FileSystem from 'expo-file-system';
+import * as MediaLibrary from 'expo-media-library';
 import { api } from '../services/api';
 import { useTheme } from '../context/ThemeContext';
+import { Localizacao } from '../types/interfaces';
 
 export default function CadastroLocalizacao() {
   const theme = useTheme();
   const styles = getStyles(theme);
   const navigation = useNavigation();
 
-  const [localizacao, setLocalizacao] = React.useState({
-    armazem: '',
-    rua: '',
-    modulo: '',
-    compartimento: '',
+  // --- ESTADOS ---
+  const [localizacao, setLocalizacao] = useState<Partial<Localizacao>>({
+    armazem: '', rua: '', modulo: '', compartimento: '',
   });
   
-  const [isLoading, setIsLoading] = React.useState(false);
-  const [mensagem, setMensagem] = React.useState('');
-  const [tipoMensagem, setTipoMensagem] = React.useState<'erro' | 'sucesso' | ''>('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [mensagem, setMensagem] = useState('');
+  const [tipoMensagem, setTipoMensagem] = useState<'erro' | 'sucesso' | ''>('');
 
+  // --- FUNÇÕES AUXILIARES ---
   const limparCampos = () => {
     setLocalizacao({ armazem: '', rua: '', modulo: '', compartimento: '' });
     setMensagem('');
@@ -50,7 +53,8 @@ export default function CadastroLocalizacao() {
     }
   };
 
-  const salvarLocalizacao = async () => {
+  // --- FUNÇÃO PRINCIPAL DE SALVAR ---
+  const handleSaveAndPrint = async () => {
     setMensagem('');
     setTipoMensagem('');
 
@@ -63,11 +67,32 @@ export default function CadastroLocalizacao() {
     setIsLoading(true);
 
     try {
-      await api.createLocation(localizacao);
+      const localizacaoSalva = await api.createLocation(localizacao);
       await AsyncStorage.setItem('ultimaLocalizacao', JSON.stringify(localizacao));
-      const nome_localizacao = `${localizacao.armazem}-${localizacao.rua}-${localizacao.modulo}-${localizacao.compartimento}`;
-      setMensagem(`Localização guardada com sucesso: ${nome_localizacao}`);
+      
+      const nomeCompleto = localizacaoSalva.nome_localizacao;
+      setMensagem(`Localização '${nomeCompleto}' guardada! A gerar QR Code...`);
       setTipoMensagem('sucesso');
+
+      // Geração do QR Code com os dados da localização recém-salva
+      const qrData = { id: localizacaoSalva.id, nome_localizacao: nomeCompleto };
+      const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?data=${encodeURIComponent(JSON.stringify(qrData))}&size=300x300`;
+
+      if (Platform.OS === 'web') {
+        window.open(qrUrl, '_blank');
+      } else {
+        const filename = FileSystem.documentDirectory + 'dpvtech-local-qr.png';
+        const { uri } = await FileSystem.downloadAsync(qrUrl, filename);
+        const { status } = await MediaLibrary.requestPermissionsAsync();
+
+        if (status === 'granted') {
+          await MediaLibrary.saveToLibraryAsync(uri);
+          Alert.alert('Sucesso', 'QR Code guardado na sua galeria!');
+        } else {
+          Alert.alert('Erro', 'Permissão negada para guardar imagens.');
+        }
+      }
+
     } catch (err: any) {
       setMensagem(err.message || 'Erro ao guardar a localização.');
       setTipoMensagem('erro');
@@ -77,19 +102,20 @@ export default function CadastroLocalizacao() {
   };
 
   return (
-    <View style={styles.wrapper}>
-      <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: 40 }}>
+    <ScrollView style={styles.wrapper} contentContainerStyle={{ paddingBottom: 40, flexGrow: 1, justifyContent: 'center' }}>
         <Text style={styles.title}>Registo de Localização</Text>
         {(Object.keys(localizacao) as Array<keyof typeof localizacao>).map((key) => (
-          <TextInput
-            key={key}
-            style={styles.input}
-            placeholder={key.toUpperCase()}
-            placeholderTextColor={theme.colors.border}
-            value={localizacao[key]}
-            onChangeText={(text) => setLocalizacao((prev) => ({ ...prev, [key]: text.toUpperCase() }))}
-            autoCapitalize="characters"
-          />
+          key !== 'id' && key !== 'nome_localizacao' && key !== 'status' && (
+            <TextInput
+              key={key}
+              style={styles.input}
+              placeholder={key.toUpperCase()}
+              placeholderTextColor={theme.colors.border}
+              value={localizacao[key]}
+              onChangeText={(text) => setLocalizacao((prev) => ({ ...prev, [key]: text.toUpperCase() }))}
+              autoCapitalize="characters"
+            />
+          )
         ))}
         <View style={styles.linkContainer}>
           <TouchableOpacity onPress={reutilizarLocalizacao}>
@@ -109,22 +135,21 @@ export default function CadastroLocalizacao() {
         {isLoading ? (
           <ActivityIndicator size="large" color={theme.colors.primary} style={{ marginVertical: 15 }} />
         ) : (
-          <TouchableOpacity style={styles.button} onPress={salvarLocalizacao}>
-            <Text style={styles.buttonText}>GUARDAR</Text>
+          <TouchableOpacity style={styles.button} onPress={handleSaveAndPrint}>
+            <Text style={styles.buttonText}>GUARDAR E IMPRIMIR QR CODE</Text>
           </TouchableOpacity>
         )}
         
         <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()} disabled={isLoading}>
           <Text style={styles.backButtonText}>VOLTAR</Text>
         </TouchableOpacity>
-      </ScrollView>
-      <Text style={styles.footer}>Desenvolvido por DPV-Tech</Text>
-    </View>
+        <Text style={styles.footer}>Desenvolvido por DPV-Tech</Text>
+    </ScrollView>
   );
 }
 
 const getStyles = (theme: ReturnType<typeof useTheme>) => StyleSheet.create({
-  wrapper: { flex: 1, backgroundColor: theme.colors.background, justifyContent: 'space-between' },
+  wrapper: { flex: 1, backgroundColor: theme.colors.background },
   container: { padding: 20 },
   title: { fontSize: 24, fontWeight: 'bold', color: theme.colors.primary, textAlign: 'center', marginBottom: 30 },
   input: { width: '100%', borderWidth: 1, borderColor: theme.colors.primary, borderRadius: 25, paddingVertical: 12, paddingHorizontal: 20, color: theme.colors.text, fontSize: 16, marginBottom: 15 },
@@ -134,7 +159,7 @@ const getStyles = (theme: ReturnType<typeof useTheme>) => StyleSheet.create({
   buttonText: { color: theme.colors.background, fontWeight: 'bold', fontSize: 16 },
   backButton: { marginTop: 15, padding: 12, borderRadius: 25, borderWidth: 1, borderColor: theme.colors.primary, alignItems: 'center' },
   backButtonText: { color: theme.colors.primary, fontWeight: 'bold', fontSize: 16 },
-  footer: { textAlign: 'center', color: theme.colors.border, fontSize: 12, paddingVertical: 10 },
+  footer: { textAlign: 'center', color: theme.colors.border, fontSize: 12, paddingVertical: 10, marginTop: 20 },
   message: { textAlign: 'center', marginBottom: 15, fontWeight: 'bold', fontSize: 14 },
   erro: { color: theme.colors.error },
   sucesso: { color: theme.colors.primary },

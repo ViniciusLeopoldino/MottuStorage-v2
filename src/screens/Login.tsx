@@ -38,12 +38,13 @@ export default function Login({ navigation }: any) {
     setIsLoading(true);
 
     try {
-      // Chama a função de login da nossa API
+      // Chama a função de login da nossa API, que agora retorna { user, token }
       const response = await api.login(email, senha);
       
+      // Verificamos se a resposta contém o objeto do usuário
       if (response && response.user) {
-        // Passa os dados do utilizador para o contexto de autenticação
-        await loginContext(response.user);
+        // Passamos o objeto 'user' completo e o 'token' para o contexto
+        await loginContext(response.user, response.token);
       } else {
         setMensagemErro('Resposta inválida do servidor.');
       }
@@ -51,7 +52,7 @@ export default function Login({ navigation }: any) {
     } catch (error: any) {
       // Mostra a mensagem de erro que veio da API ou uma mensagem genérica
       setMensagemErro(error.message || 'Não foi possível conectar ao servidor.');
-      console.error(error);
+      console.error("Erro de login:", error);
     } finally {
       setIsLoading(false);
     }
@@ -63,7 +64,7 @@ export default function Login({ navigation }: any) {
       <TextInput
         style={styles.input}
         placeholder="Login (Email)"
-        placeholderTextColor={theme.colors.primary} // Cor do tema
+        placeholderTextColor={theme.colors.primary}
         value={email}
         onChangeText={setEmail}
         autoCapitalize="none"
@@ -72,7 +73,7 @@ export default function Login({ navigation }: any) {
       <TextInput
         style={styles.input}
         placeholder="Senha"
-        placeholderTextColor={theme.colors.primary} // Cor do tema
+        placeholderTextColor={theme.colors.primary}
         secureTextEntry
         value={senha}
         onChangeText={setSenha}
@@ -81,7 +82,6 @@ export default function Login({ navigation }: any) {
         <Text style={styles.mensagemErro}>{mensagemErro}</Text>
       )}
 
-      {/* Mostra o indicador de carregamento ou o botão */}
       {isLoading ? (
         <ActivityIndicator size="large" color={theme.colors.primary} style={{ marginVertical: 14, marginBottom: 25 }} />
       ) : (
@@ -101,7 +101,7 @@ export default function Login({ navigation }: any) {
   );
 }
 
-// Função que cria os estilos dinamicamente com base no tema
+// A função de estilos permanece a mesma
 const getStyles = (theme: ReturnType<typeof useTheme>) => StyleSheet.create({
   container: {
     flex: 1,
@@ -143,7 +143,7 @@ const getStyles = (theme: ReturnType<typeof useTheme>) => StyleSheet.create({
     marginBottom: 25,
   },
   buttonText: {
-    color: theme.colors.background, // Cor de fundo para contraste
+    color: theme.colors.background,
     fontSize: 16,
     fontWeight: 'bold',
   },

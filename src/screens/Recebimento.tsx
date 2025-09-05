@@ -14,26 +14,29 @@ import { BarCodeScanner } from 'expo-barcode-scanner';
 import { useNavigation, NavigationProp } from '@react-navigation/native';
 import { api } from '../services/api';
 import { useTheme } from '../context/ThemeContext';
+import { useAuth } from '../context/AuthContext'; // 1. Importar o hook de autenticação
+import { Veiculo, Localizacao } from '../types/interfaces'; // 2. Importar interfaces centrais
 
-// --- Interfaces ---
 type RootStackParamList = { Home: undefined };
-interface Veiculo { id: number; placa: string; chassi: string; }
-interface Localizacao { id: number; armazem: string; rua: string; modulo: string; compartimento: string; }
 
 const Recebimento: React.FC = () => {
   const theme = useTheme();
   const styles = getStyles(theme);
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
+  const { usuario } = useAuth(); // 3. Obter o usuário logado
 
-  // --- Estados ---
+  // --- ESTADOS ---
   const [permission, requestPermission] = BarCodeScanner.usePermissions();
-  const [scanningType, setScanningType] = useState<'none' | 'veiculo' | 'local'>('none');
+  const [isScanning, setIsScanning] = useState<'none' | 'veiculo' | 'local'>('none');
   const [veiculoEncontrado, setVeiculoEncontrado] = useState<Veiculo | null>(null);
   const [localizacaoEncontrada, setLocalizacaoEncontrada] = useState<Localizacao | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [mensagem, setMensagem] = useState<string>('');
+
+  // Estados para a versão Web
   const [webInputVeiculo, setWebInputVeiculo] = useState('');
-  const [webInputLocalizacao, setWebInputLocalizacao] = useState({ armazem: '', rua: '', modulo: '', compartimento: '' });
+  const [webInputLocal, setWebInputLocal] = useState('');
+
 
   useEffect(() => {
     if (Platform.OS !== 'web' && !permission) {
@@ -41,17 +44,17 @@ const Recebimento: React.FC = () => {
     }
   }, [permission]);
 
-  // --- Funções de Lógica ---
+  // --- LÓGICA DE SCAN ---
   const handleBarCodeScanned = ({ data }: { data: string }) => {
-    setScanningType('none');
+    setIsScanning('none');
     try {
       const parsedData = JSON.parse(data);
-      if (scanningType === 'veiculo' && parsedData.id && parsedData.placa) {
+      if (isScanning === 'veiculo' && parsedData.id && parsedData.placa) {
         setVeiculoEncontrado(parsedData);
         setMensagem(`Veículo ${parsedData.placa} identificado!`);
-      } else if (scanningType === 'local' && parsedData.id && parsedData.armazem) {
+      } else if (isScanning === 'local' && parsedData.id && parsedData.nome_localizacao) {
         setLocalizacaoEncontrada(parsedData);
-        setMensagem(`Local ${parsedData.armazem}-${parsedData.rua} identificado!`);
+        setMensagem(`Local ${parsedData.nome_localizacao} identificado!`);
       } else {
         Alert.alert('Erro', 'QR Code inválido ou não corresponde ao tipo esperado.');
       }
@@ -60,6 +63,7 @@ const Recebimento: React.FC = () => {
     }
   };
 
+  // --- LÓGICA DE BUSCA (WEB) ---
   const handleWebSearch = async (type: 'veiculo' | 'local') => {
     setIsLoading(true);
     setMensagem('');
@@ -67,46 +71,65 @@ const Recebimento: React.FC = () => {
       if (type === 'veiculo') {
         if (!webInputVeiculo) throw new Error('Preencha o campo do veículo.');
         const result = await api.searchVehicle(webInputVeiculo); 
-        setVeiculoEncontrado(result.veiculo);
-        setMensagem(`Veículo ${result.veiculo.placa} encontrado!`);
+        setVeiculoEncontrado(result);
+        setMensagem(`Veículo ${result.placa} encontrado!`);
       } else {
-        if (!webInputLocalizacao.armazem) throw new Error('Preencha os campos da localização.');
-        const result = await api.searchLocation(webInputLocalizacao);
+        if (!webInputLocal) throw new Error('Preencha o campo da localização.');
+        const result = await api.searchLocation(webInputLocal);
         setLocalizacaoEncontrada(result);
-        setMensagem(`Localização ${result.armazem} encontrada!`);
+        setMensagem(`Localização ${result.nome_localizacao} encontrada!`);
       }
-    } catch (error) {
-      setMensagem(type === 'veiculo' ? 'Veículo não encontrado.' : 'Localização não encontrada.');
+    } catch (error: any) {
+      setMensagem(error.message || (type === 'veiculo' ? 'Veículo não encontrado.' : 'Localização não encontrada.'));
     } finally {
       setIsLoading(false);
     }
   };
   
+  // --- FUNÇÃO PRINCIPAL: ARMAZENAR (CRIAR MOVIMENTAÇÃO) ---
   const handleArmazenar = async () => {
-    if (!veiculoEncontrado || !localizacaoEncontrada) return;
+    if (!veiculoEncontrado || !localizacaoEncontrada) {
+        Alert.alert('Atenção', 'É necessário identificar um veículo e uma localização primeiro.');
+        return;
+    }
+    if(!usuario) {
+        Alert.alert('Erro', 'Usuário não autenticado. Por favor, faça login novamente.');
+        return;
+    }
+
     setIsLoading(true);
     setMensagem('');
     try {
-      await api.createHistory(veiculoEncontrado.id, localizacaoEncontrada.id);
-      Alert.alert('Sucesso', `Veículo ${veiculoEncontrado.placa} armazenado com sucesso!`);
+      const novaMovimentacao = {
+        id_veiculo: veiculoEncontrado.id,
+        id_local_novo: localizacaoEncontrada.id,
+        id_usuario: usuario.id,
+        tipo_movimento: 'ENTRADA' as const
+      };
+
+      await api.createMovimentacao(novaMovimentacao);
+      Alert.alert('Sucesso', `Veículo ${veiculoEncontrado.placa} recebido com sucesso no local ${localizacaoEncontrada.nome_localizacao}!`);
+      
+      // Limpar campos para o próximo recebimento
       setVeiculoEncontrado(null);
       setLocalizacaoEncontrada(null);
       setWebInputVeiculo('');
-      setWebInputLocalizacao({ armazem: '', rua: '', modulo: '', compartimento: '' });
+      setWebInputLocal('');
+
     } catch (error: any) {
-      Alert.alert('Erro', error.message || 'Não foi possível guardar o registo.');
+      Alert.alert('Erro', error.message || 'Não foi possível registar a movimentação.');
     } finally {
       setIsLoading(false);
     }
   };
 
-  // --- Renderização ---
-  if (Platform.OS !== 'web' && scanningType !== 'none') {
+  // --- RENDERIZAÇÃO ---
+  if (Platform.OS !== 'web' && isScanning !== 'none') {
     if (!permission?.granted) return <View style={styles.wrapper}><Text style={styles.message}>Sem acesso à câmara</Text></View>;
     return (
       <View style={styles.scannerContainer}>
         <BarCodeScanner onBarCodeScanned={handleBarCodeScanned} style={StyleSheet.absoluteFillObject} />
-        <TouchableOpacity style={styles.cancelButton} onPress={() => setScanningType('none')}>
+        <TouchableOpacity style={styles.cancelButton} onPress={() => setIsScanning('none')}>
           <Text style={styles.cancelText}>Cancelar</Text>
         </TouchableOpacity>
       </View>
@@ -114,61 +137,56 @@ const Recebimento: React.FC = () => {
   }
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: theme.colors.background }}>
-      <View style={styles.wrapper}>
-        <View style={styles.container}>
-          <Text style={styles.title}>RECEBIMENTO DE VEÍCULO</Text>
+    <ScrollView contentContainerStyle={styles.wrapper}>
+      <View style={styles.container}>
+        <Text style={styles.title}>RECEBIMENTO DE VEÍCULO</Text>
 
-          {Platform.OS === 'web' ? (
-            <>
-              <Text style={styles.label}>{veiculoEncontrado ? `Veículo: ${veiculoEncontrado.placa}` : '1. IDENTIFICAR VEÍCULO'}</Text>
-              <TextInput style={styles.input} placeholder='Insira Placa, Chassi ou Contrato' value={webInputVeiculo} onChangeText={setWebInputVeiculo} />
-              <TouchableOpacity style={styles.button} onPress={() => handleWebSearch('veiculo')}>
-                <Text style={styles.buttonText}>Procurar Veículo</Text>
-              </TouchableOpacity>
-
-              <Text style={styles.label}>{localizacaoEncontrada ? `Local: ${localizacaoEncontrada.armazem}` : '2. IDENTIFICAR LOCALIZAÇÃO'}</Text>
-              <TextInput style={styles.input} placeholder='Armazém' value={webInputLocalizacao.armazem} onChangeText={t => setWebInputLocalizacao(p => ({...p, armazem: t}))} />
-              <TextInput style={styles.input} placeholder='Rua' value={webInputLocalizacao.rua} onChangeText={t => setWebInputLocalizacao(p => ({...p, rua: t}))} />
-              <TextInput style={styles.input} placeholder='Módulo' value={webInputLocalizacao.modulo} onChangeText={t => setWebInputLocalizacao(p => ({...p, modulo: t}))} />
-              <TextInput style={styles.input} placeholder='Compartimento' value={webInputLocalizacao.compartimento} onChangeText={t => setWebInputLocalizacao(p => ({...p, compartimento: t}))} />
-              <TouchableOpacity style={styles.button} onPress={() => handleWebSearch('local')}>
-                <Text style={styles.buttonText}>Procurar Localização</Text>
-              </TouchableOpacity>
-            </>
-          ) : (
-            <>
-              <TouchableOpacity style={styles.button} onPress={() => setScanningType('veiculo')}>
-                <Text style={styles.buttonText}>{veiculoEncontrado ? `Veículo: ${veiculoEncontrado.placa}` : '1. LER QR CODE DO VEÍCULO'}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.button} onPress={() => setScanningType('local')}>
-                <Text style={styles.buttonText}>{localizacaoEncontrada ? `Local: ${localizacaoEncontrada.armazem}` : '2. LER QR CODE DO LOCAL'}</Text>
-              </TouchableOpacity>
-            </>
-          )}
-          
-          {!!mensagem && <Text style={styles.message}>{mensagem}</Text>}
-          {isLoading && <ActivityIndicator size="large" color={theme.colors.primary} style={{ marginVertical: 14 }} />}
-          
-          {veiculoEncontrado && localizacaoEncontrada && !isLoading && (
-            <TouchableOpacity style={styles.storeButton} onPress={handleArmazenar}>
-              <Text style={styles.storeButtonText}>3. ARMAZENAR</Text>
+        {Platform.OS === 'web' ? (
+          <>
+            <Text style={styles.label}>{veiculoEncontrado ? `Veículo: ${veiculoEncontrado.placa}` : '1. IDENTIFICAR VEÍCULO'}</Text>
+            <TextInput style={styles.input} placeholder='Insira Placa, Chassi ou Contrato' value={webInputVeiculo} onChangeText={setWebInputVeiculo} autoCapitalize="characters" />
+            <TouchableOpacity style={styles.button} onPress={() => handleWebSearch('veiculo')} disabled={isLoading}>
+              <Text style={styles.buttonText}>Procurar Veículo</Text>
             </TouchableOpacity>
-          )}
-          
-          <TouchableOpacity style={styles.backButton} onPress={() => navigation.navigate('Home')}>
-            <Text style={styles.backButtonText}>VOLTAR</Text>
+
+            <Text style={styles.label}>{localizacaoEncontrada ? `Local: ${localizacaoEncontrada.nome_localizacao}` : '2. IDENTIFICAR LOCALIZAÇÃO'}</Text>
+            <TextInput style={styles.input} placeholder='Insira o Nome da Localização' value={webInputLocal} onChangeText={setWebInputLocal} autoCapitalize="characters" />
+            <TouchableOpacity style={styles.button} onPress={() => handleWebSearch('local')} disabled={isLoading}>
+              <Text style={styles.buttonText}>Procurar Localização</Text>
+            </TouchableOpacity>
+          </>
+        ) : (
+          <>
+            <TouchableOpacity style={styles.button} onPress={() => setIsScanning('veiculo')}>
+              <Text style={styles.buttonText}>{veiculoEncontrado ? `Veículo: ${veiculoEncontrado.placa}` : '1. LER QR CODE DO VEÍCULO'}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.button} onPress={() => setIsScanning('local')}>
+              <Text style={styles.buttonText}>{localizacaoEncontrada ? `Local: ${localizacaoEncontrada.nome_localizacao}` : '2. LER QR CODE DO LOCAL'}</Text>
+            </TouchableOpacity>
+          </>
+        )}
+        
+        {!!mensagem && <Text style={styles.message}>{mensagem}</Text>}
+        {isLoading && <ActivityIndicator size="large" color={theme.colors.primary} style={{ marginVertical: 14 }} />}
+        
+        {veiculoEncontrado && localizacaoEncontrada && !isLoading && (
+          <TouchableOpacity style={styles.storeButton} onPress={handleArmazenar}>
+            <Text style={styles.storeButtonText}>3. CONFIRMAR RECEBIMENTO</Text>
           </TouchableOpacity>
-        </View>
-        <Text style={styles.footer}>Desenvolvido por DPV-Tech</Text>
+        )}
+        
+        <TouchableOpacity style={styles.backButton} onPress={() => navigation.navigate('Home')}>
+          <Text style={styles.backButtonText}>VOLTAR</Text>
+        </TouchableOpacity>
       </View>
+      <Text style={styles.footer}>Desenvolvido por DPV-Tech</Text>
     </ScrollView>
   );
 };
 
-// --- Estilos ---
+// --- ESTILOS ---
 const getStyles = (theme: ReturnType<typeof useTheme>) => StyleSheet.create({
-    wrapper: { flex: 1, backgroundColor: theme.colors.background, alignItems: 'center', paddingHorizontal: 20, paddingBottom: 30, paddingTop: 50 },
+    wrapper: { flexGrow: 1, backgroundColor: theme.colors.background, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 20, paddingBottom: 30, paddingTop: 50 },
     container: { width: '100%', alignItems: 'center' },
     scannerContainer: { flex: 1, backgroundColor: '#000' },
     title: { fontSize: 24, fontWeight: 'bold', color: theme.colors.primary, textAlign: 'center', marginBottom: 20 },

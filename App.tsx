@@ -14,6 +14,9 @@ import TipoCadastro from './src/screens/TipoCadastro';
 import Cadastrar from './src/screens/Cadastrar';
 import RecuperarSenha from './src/screens/RecuperarSenha';
 import Historico from './src/screens/Historico';
+import Gerenciamento from './src/screens/Gerenciamento';
+import CadastroFornecedores from './src/screens/CadastroFornecedores';
+
 
 // Importação dos Contextos
 import { AuthProvider, useAuth } from './src/context/AuthContext';
@@ -44,6 +47,8 @@ function AppRoutes() {
           <Stack.Screen name="Recebimento" component={Recebimento} />
           <Stack.Screen name="Consulta" component={Consulta} />
           <Stack.Screen name="Historico" component={Historico} />
+          <Stack.Screen name="Gerenciamento" component={Gerenciamento} />
+          <Stack.Screen name="CadastroFornecedores" component={CadastroFornecedores} />
         </>
       )}
     </Stack.Navigator>

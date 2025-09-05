@@ -1,62 +1,73 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, Alert } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../context/ThemeContext';
+import { api } from '../services/api'; // 1. Importar a API
 
-export default function ForgotPassword() {
+export default function RecuperarSenha() { // Nome do componente atualizado
   const theme = useTheme();
   const styles = getStyles(theme);
   const navigation = useNavigation();
   const [email, setEmail] = useState('');
-  const [mensagem, setMensagem] = useState('');
-  const [tipoMensagem, setTipoMensagem] = useState<'erro' | 'sucesso' | ''>('');
+  const [isLoading, setIsLoading] = useState(false); // 2. Estado de carregamento
 
-  const handleRecovery = () => {
+  const handleRecovery = async () => { // 3. Função agora é assíncrona
     if (!email) {
-      setMensagem('Preencha o campo de email.');
-      setTipoMensagem('erro');
+      Alert.alert('Atenção', 'Preencha o campo de email.');
       return;
     }
 
     if (!/\S+@\S+\.\S+/.test(email)) {
-      setMensagem('Email inválido.');
-      setTipoMensagem('erro');
+      Alert.alert('Atenção', 'O email inserido não é válido.');
       return;
     }
 
-    setMensagem('Siga os passos enviados para o seu email.');
-    setTipoMensagem('sucesso');
-
-    setTimeout(() => {
+    setIsLoading(true);
+    try {
+      // 4. Chamar a API para recuperação de senha
+      await api.forgotPassword(email);
+      
+      Alert.alert(
+        'Sucesso', 
+        'Se o email estiver registado, receberá um link para redefinir a sua senha.'
+      );
       navigation.goBack();
-    }, 2000);
+
+    } catch (error: any) {
+      // A API pode retornar erros, mas por segurança, geralmente mostramos uma mensagem genérica.
+      Alert.alert(
+        'Sucesso', 
+        'Se o email estiver registado, receberá um link para redefinir a sua senha.'
+      );
+      console.error("Falha na recuperação de senha:", error);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Recuperar Senha</Text>
+      <Text style={styles.subtitle}>Insira o seu email para receber as instruções de recuperação.</Text>
       <TextInput
         style={styles.input}
         placeholder="Email"
         placeholderTextColor={theme.colors.primary}
         keyboardType="email-address"
+        autoCapitalize="none"
         onChangeText={setEmail}
         value={email}
       />
-      {mensagem !== '' && (
-        <Text
-          style={[
-            styles.mensagem,
-            tipoMensagem === 'erro' ? styles.erro : styles.sucesso,
-          ]}
-        >
-          {mensagem}
-        </Text>
+      
+      {isLoading ? (
+        <ActivityIndicator size="large" color={theme.colors.primary} style={{ marginVertical: 15 }} />
+      ) : (
+        <TouchableOpacity style={styles.button} onPress={handleRecovery}>
+          <Text style={styles.buttonText}>ENVIAR</Text>
+        </TouchableOpacity>
       )}
-      <TouchableOpacity style={styles.button} onPress={handleRecovery}>
-        <Text style={styles.buttonText}>Recuperar</Text>
-      </TouchableOpacity>
-      <TouchableOpacity onPress={() => navigation.goBack()}>
+
+      <TouchableOpacity onPress={() => navigation.goBack()} disabled={isLoading}>
         <Text style={styles.link}>Voltar ao Login</Text>
       </TouchableOpacity>
     </View>
@@ -74,8 +85,14 @@ const getStyles = (theme: ReturnType<typeof useTheme>) => StyleSheet.create({
     fontSize: 24,
     fontWeight: 'bold',
     color: theme.colors.primary,
-    marginBottom: 30,
+    marginBottom: 10,
     textAlign: 'center',
+  },
+  subtitle: {
+    fontSize: 14,
+    color: theme.colors.text,
+    textAlign: 'center',
+    marginBottom: 30,
   },
   input: {
     borderWidth: 1,
@@ -84,7 +101,7 @@ const getStyles = (theme: ReturnType<typeof useTheme>) => StyleSheet.create({
     color: theme.colors.text,
     paddingHorizontal: 20,
     paddingVertical: 12,
-    marginBottom: 15,
+    marginBottom: 20,
   },
   button: {
     backgroundColor: theme.colors.primary,
@@ -102,17 +119,5 @@ const getStyles = (theme: ReturnType<typeof useTheme>) => StyleSheet.create({
     color: theme.colors.primary,
     textAlign: 'center',
     textDecorationLine: 'underline',
-  },
-  mensagem: {
-    textAlign: 'center',
-    marginBottom: 15,
-    fontWeight: 'bold',
-    fontSize: 14,
-  },
-  erro: {
-    color: theme.colors.error,
-  },
-  sucesso: {
-    color: theme.colors.primary,
   },
 });

@@ -6,20 +6,22 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
+  ScrollView,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { api } from '../services/api';
 import { useTheme } from '../context/ThemeContext';
 
-export default function Register() {
+export default function Cadastrar() {
   const theme = useTheme();
   const styles = getStyles(theme);
   const navigation = useNavigation();
 
-  const [username, setUsername] = useState('');
+  // Estados do componente
+  const [nome, setNome] = useState('');
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
+  const [senha, setSenha] = useState('');
+  const [confirmarSenha, setConfirmarSenha] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [mensagem, setMensagem] = useState('');
   const [tipoMensagem, setTipoMensagem] = useState<'erro' | 'sucesso' | ''>('');
@@ -28,17 +30,18 @@ export default function Register() {
     setMensagem('');
     setTipoMensagem('');
 
-    if (!username || !email || !password || !confirmPassword) {
+    // Validações dos campos
+    if (!nome || !email || !senha || !confirmarSenha) {
       setMensagem('Preencha todos os campos.');
       setTipoMensagem('erro');
       return;
     }
-    if (password !== confirmPassword) {
+    if (senha !== confirmarSenha) {
       setMensagem('As senhas não coincidem.');
       setTipoMensagem('erro');
       return;
     }
-    if (password.length < 6) {
+    if (senha.length < 6) {
       setMensagem('A senha deve ter pelo menos 6 caracteres.');
       setTipoMensagem('erro');
       return;
@@ -52,15 +55,18 @@ export default function Register() {
     setIsLoading(true);
 
     try {
+      // Chama a função de registo da nossa API atualizada
       await api.register({
-        nome: username,
+        nome: nome,
         email: email,
-        senha: password
+        senha: senha
+        // O tipo de usuário e status serão definidos como padrão no backend
       });
       
       setMensagem('Utilizador registado com sucesso!');
       setTipoMensagem('sucesso');
       
+      // Aguarda um pouco e volta para a tela de login
       setTimeout(() => {
         navigation.goBack();
       }, 1500);
@@ -74,14 +80,14 @@ export default function Register() {
   };
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Registo</Text>
+    <ScrollView contentContainerStyle={styles.container}>
+      <Text style={styles.title}>Registo de Utilizador</Text>
       <TextInput
         style={styles.input}
-        placeholder="Nome de Utilizador"
+        placeholder="Nome Completo"
         placeholderTextColor={theme.colors.primary}
-        onChangeText={setUsername}
-        value={username}
+        onChangeText={setNome}
+        value={nome}
       />
       <TextInput
         style={styles.input}
@@ -97,16 +103,16 @@ export default function Register() {
         placeholder="Senha"
         placeholderTextColor={theme.colors.primary}
         secureTextEntry
-        onChangeText={setPassword}
-        value={password}
+        onChangeText={setSenha}
+        value={senha}
       />
       <TextInput
         style={styles.input}
         placeholder="Confirmar Senha"
         placeholderTextColor={theme.colors.primary}
         secureTextEntry
-        onChangeText={setConfirmPassword}
-        value={confirmPassword}
+        onChangeText={setConfirmarSenha}
+        value={confirmarSenha}
       />
       {mensagem !== '' && (
         <Text
@@ -123,20 +129,21 @@ export default function Register() {
         <ActivityIndicator size="large" color={theme.colors.primary} style={{ marginVertical: 15 }} />
       ) : (
         <TouchableOpacity style={styles.button} onPress={handleRegister}>
-          <Text style={styles.buttonText}>Registar</Text>
+          <Text style={styles.buttonText}>REGISTAR</Text>
         </TouchableOpacity>
       )}
       
       <TouchableOpacity onPress={() => navigation.goBack()} disabled={isLoading}>
         <Text style={styles.link}>Voltar ao Login</Text>
       </TouchableOpacity>
-    </View>
+    </ScrollView>
   );
 }
 
+// Estilos permanecem os mesmos
 const getStyles = (theme: ReturnType<typeof useTheme>) => StyleSheet.create({
   container: {
-    flex: 1,
+    flexGrow: 1,
     backgroundColor: theme.colors.background,
     justifyContent: 'center',
     padding: 20,

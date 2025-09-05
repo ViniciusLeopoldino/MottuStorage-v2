@@ -7,47 +7,31 @@ import {
   StyleSheet,
   Alert,
   ActivityIndicator,
-  RefreshControl,
-  Platform // Importe o Platform para detetar o sistema operativo
+  RefreshControl
 } from 'react-native';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { api } from '../services/api';
 import { useTheme } from '../context/ThemeContext';
-
-// Interface para definir o formato dos dados que a API retorna
-interface HistoricoItem {
-  id: number;
-  veiculo: {
-    id: number;
-    placa: string;
-  };
-  localizacao: {
-    id: number;
-    armazem: string;
-    rua: string;
-    modulo: string;
-    compartimento: string;
-  };
-  dataRecebimento: string;
-}
+import { Movimentacao } from '../types/interfaces'; // 1. Importar a interface correta
 
 export default function Historico() {
   const theme = useTheme();
   const styles = getStyles(theme);
   const navigation = useNavigation<any>();
 
-  const [historico, setHistorico] = useState<HistoricoItem[]>([]);
+  // --- ESTADOS ---
+  const [movimentacoes, setMovimentacoes] = useState<Movimentacao[]>([]); // 2. Estado atualizado
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  // Função para carregar os dados do histórico da API
-  const carregarHistorico = useCallback(async (showLoading = true) => {
+  // --- FUNÇÕES DE DADOS ---
+  const carregarMovimentacoes = useCallback(async (showLoading = true) => {
     if (showLoading) setIsLoading(true);
     try {
-      const data = await api.getHistory();
-      setHistorico(data);
+      const data = await api.getMovimentacoes(); // 3. Chamar a nova API
+      setMovimentacoes(data);
     } catch (error) {
-      Alert.alert('Erro', 'Não foi possível carregar o histórico.');
+      Alert.alert('Erro', 'Não foi possível carregar o histórico de movimentações.');
     } finally {
       if (showLoading) setIsLoading(false);
       setIsRefreshing(false);
@@ -55,93 +39,95 @@ export default function Historico() {
   }, []);
 
   // Recarrega os dados sempre que a tela entra em foco
-  useFocusEffect(useCallback(() => { carregarHistorico(); }, [carregarHistorico]));
+  useFocusEffect(useCallback(() => { carregarMovimentacoes(); }, [carregarMovimentacoes]));
 
-  // Função para o "puxar para atualizar"
   const onRefresh = () => {
     setIsRefreshing(true);
-    carregarHistorico(false);
+    carregarMovimentacoes(false);
   };
 
-  // --- FUNÇÃO DE EXCLUSÃO AJUSTADA PARA WEB E MOBILE ---
-  const handleExcluir = (item: HistoricoItem) => {
-    const executarAcao = async (acao: 'recebimento' | 'veiculo' | 'localizacao') => {
+  // --- FUNÇÕES DE AÇÃO ---
+  const handleExcluir = (movimentacao: Movimentacao) => {
+    const executarExclusao = async () => {
       try {
-        let mensagemSucesso = '';
-        if (acao === 'recebimento') {
-          await api.deleteHistoryItem(item.id);
-          mensagemSucesso = 'Registo de recebimento apagado.';
-        } else if (acao === 'veiculo') {
-          await api.deleteVehicle(item.veiculo.id);
-          mensagemSucesso = 'Veículo e todo o seu histórico foram apagados.';
-        } else if (acao === 'localizacao') {
-          await api.deleteLocation(item.localizacao.id);
-          mensagemSucesso = 'Localização e todo o seu histórico foram apagados.';
-        }
-        Alert.alert('Sucesso', mensagemSucesso);
-        carregarHistorico(false);
+        await api.deleteMovimentacao(movimentacao.id); // 4. Usar a nova função da API
+        Alert.alert('Sucesso', 'Movimentação apagada com sucesso.');
+        // Recarregar a lista sem o item apagado
+        setMovimentacoes(prev => prev.filter(item => item.id !== movimentacao.id));
       } catch (err) {
-        Alert.alert('Erro', `Não foi possível apagar o/a ${acao}.`);
+        Alert.alert('Erro', `Não foi possível apagar a movimentação.`);
       }
     };
 
-    if (Platform.OS === 'web') {
-      // Lógica de confirmação para a Web
-      const querApagarRecebimento = window.confirm(`Deseja apagar APENAS o recebimento do veículo ${item.veiculo.placa}?`);
-      if (querApagarRecebimento) {
-        executarAcao('recebimento');
-        return;
-      }
-      const querApagarVeiculo = window.confirm(`Deseja apagar o VEÍCULO ${item.veiculo.placa} e todo o seu histórico?`);
-      if (querApagarVeiculo) {
-        executarAcao('veiculo');
-        return;
-      }
-      const querApagarLocalizacao = window.confirm(`Deseja apagar a LOCALIZAÇÃO e todo o seu histórico?`);
-      if (querApagarLocalizacao) {
-        executarAcao('localizacao');
-      }
-    } else {
-      // Lógica de Alerta para Mobile (Nativa)
-      Alert.alert(
-        'Escolha uma Opção de Exclusão',
-        `O que deseja apagar relacionado ao veículo ${item.veiculo.placa}?`,
-        [
-          { text: '1. Apenas este Recebimento', onPress: () => executarAcao('recebimento') },
-          { text: '2. Excluir Veículo (e todo o seu histórico)', style: 'destructive', onPress: () => executarAcao('veiculo') },
-          { text: '3. Excluir Localização (e todo o seu histórico)', style: 'destructive', onPress: () => executarAcao('localizacao') },
-          { text: 'Cancelar', style: 'cancel' },
-        ]
-      );
-    }
+    Alert.alert(
+      'Confirmar Exclusão',
+      `Deseja realmente apagar o registo de ${movimentacao.tipo_movimento.toLowerCase()} do veículo ${movimentacao.veiculo.placa}?`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Apagar', style: 'destructive', onPress: executarExclusao },
+      ]
+    );
   };
 
   const limparHistorico = () => {
     const executarLimpeza = async () => {
       try {
-        await api.clearHistory();
-        setHistorico([]);
-        Alert.alert('Sucesso', 'Histórico apagado com sucesso!');
+        await api.clearMovimentacoes(); // 5. Usar a nova função da API
+        setMovimentacoes([]);
+        Alert.alert('Sucesso', 'Histórico de movimentações apagado com sucesso!');
       } catch (error) {
         Alert.alert('Erro', 'Não foi possível apagar o histórico.');
       }
     };
 
-    if (Platform.OS === 'web') {
-      if (window.confirm('Deseja apagar TODO o histórico? Esta ação não pode ser desfeita.')) {
-        executarLimpeza();
-      }
-    } else {
-      Alert.alert('Confirmação', 'Deseja apagar TODO o histórico? Esta ação não pode ser desfeita.', [
-          { text: 'Cancelar', style: 'cancel' },
-          { text: 'Apagar Tudo', style: 'destructive', onPress: executarLimpeza },
-        ]);
-    }
+    Alert.alert(
+      'Atenção!',
+      'Deseja apagar TODO o histórico de movimentações? Esta ação não pode ser desfeita.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Apagar Tudo', style: 'destructive', onPress: executarLimpeza },
+      ]
+    );
   };
+
+  // --- FUNÇÃO DE RENDERIZAÇÃO DE ITEM ---
+  const renderMovimentacaoItem = (item: Movimentacao) => (
+    <View key={item.id} style={styles.item}>
+      <Text style={styles.itemTitle}>
+        {item.tipo_movimento}: <Text style={styles.itemPlaca}>{item.veiculo.placa}</Text>
+      </Text>
+      <View style={styles.itemRow}>
+        <Text style={styles.itemLabel}>Data:</Text>
+        <Text style={styles.itemText}>{new Date(item.data_movimento).toLocaleString('pt-BR')}</Text>
+      </View>
+      {item.local_antigo && (
+        <View style={styles.itemRow}>
+          <Text style={styles.itemLabel}>De:</Text>
+          <Text style={styles.itemText}>{item.local_antigo.nome_localizacao}</Text>
+        </View>
+      )}
+      {item.local_novo && (
+        <View style={styles.itemRow}>
+          <Text style={styles.itemLabel}>Para:</Text>
+          <Text style={styles.itemText}>{item.local_novo.nome_localizacao}</Text>
+        </View>
+      )}
+      <View style={styles.itemRow}>
+        <Text style={styles.itemLabel}>Utilizador:</Text>
+        <Text style={styles.itemText}>{item.usuario.nome}</Text>
+      </View>
+      <TouchableOpacity
+        style={styles.deleteButton}
+        onPress={() => handleExcluir(item)}
+      >
+        <Text style={styles.deleteText}>EXCLUIR</Text>
+      </TouchableOpacity>
+    </View>
+  );
 
   return (
     <View style={styles.wrapper}>
-      <Text style={styles.title}>HISTÓRICO DE RECEBIMENTOS</Text>
+      <Text style={styles.title}>MOVIMENTAÇÕES</Text>
       {isLoading ? (
         <ActivityIndicator size="large" color={theme.colors.primary} style={{ flex: 1 }} />
       ) : (
@@ -149,26 +135,10 @@ export default function Historico() {
           contentContainerStyle={styles.container}
           refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} tintColor={theme.colors.primary} />}
         >
-          {historico.length === 0 ? (
-            <Text style={styles.empty}>Nenhum recebimento armazenado ainda.</Text>
+          {movimentacoes.length === 0 ? (
+            <Text style={styles.empty}>Nenhuma movimentação registada.</Text>
           ) : (
-            historico.map((item) => (
-              <View key={item.id} style={styles.item}>
-                <Text style={styles.textBold}>Veículo: {item.veiculo.placa}</Text>
-                <Text style={styles.text}>
-                  Local: {`${item.localizacao.armazem}-${item.localizacao.rua}-${item.localizacao.modulo}-${item.localizacao.compartimento}`}
-                </Text>
-                <Text style={styles.text}>
-                  Data: {new Date(item.dataRecebimento).toLocaleString('pt-BR')}
-                </Text>
-                <TouchableOpacity
-                  style={styles.deleteButton}
-                  onPress={() => handleExcluir(item)}
-                >
-                  <Text style={styles.deleteText}>EXCLUIR</Text>
-                </TouchableOpacity>
-              </View>
-            ))
+            movimentacoes.map(renderMovimentacaoItem)
           )}
         </ScrollView>
       )}
@@ -176,7 +146,7 @@ export default function Historico() {
         <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
           <Text style={styles.backButtonText}>VOLTAR</Text>
         </TouchableOpacity>
-        {historico.length > 0 && !isLoading && (
+        {movimentacoes.length > 0 && !isLoading && (
           <TouchableOpacity style={styles.clearButton} onPress={limparHistorico}>
             <Text style={styles.clearButtonText}>LIMPAR HISTÓRICO</Text>
           </TouchableOpacity>
@@ -191,16 +161,23 @@ const getStyles = (theme: ReturnType<typeof useTheme>) => StyleSheet.create({
   wrapper: { flex: 1, backgroundColor: theme.colors.background, padding: 20 },
   container: { paddingBottom: 20 },
   title: { color: theme.colors.primary, fontSize: 22, fontWeight: 'bold', marginBottom: 20, textAlign: 'center' },
-  empty: { color: theme.colors.border, textAlign: 'center', marginTop: 50 },
+  empty: { color: theme.colors.border, textAlign: 'center', marginTop: 50, fontSize: 16 },
+  
   item: { backgroundColor: theme.colors.card, borderRadius: 8, padding: 15, marginBottom: 15, borderColor: theme.colors.border, borderWidth: 1 },
-  text: { color: theme.colors.text, opacity: 0.8, marginBottom: 4 },
-  textBold: { color: theme.colors.text, fontWeight: 'bold', marginBottom: 4, fontSize: 16 },
-  deleteButton: { marginTop: 10, paddingVertical: 8, backgroundColor: theme.colors.error, borderRadius: 6, alignItems: 'center' },
+  itemTitle: { color: theme.colors.primary, fontSize: 18, fontWeight: 'bold', marginBottom: 10 },
+  itemPlaca: { color: theme.colors.text, },
+  itemRow: { flexDirection: 'row', marginBottom: 5, alignItems: 'center' },
+  itemLabel: { color: theme.colors.text, fontWeight: 'bold', marginRight: 5, fontSize: 14 },
+  itemText: { color: theme.colors.text, opacity: 0.9, fontSize: 14, flexShrink: 1 },
+
+  deleteButton: { marginTop: 12, paddingVertical: 8, backgroundColor: theme.colors.error, borderRadius: 6, alignItems: 'center' },
   deleteText: { color: theme.colors.background, fontWeight: 'bold' },
+  
   footerButtons: { marginTop: 10 },
   clearButton: { backgroundColor: theme.colors.error, borderRadius: 25, paddingVertical: 14, alignItems: 'center', marginTop: 10 },
   clearButtonText: { color: theme.colors.background, fontWeight: 'bold', fontSize: 16 },
   backButton: { padding: 12, borderRadius: 25, borderWidth: 1, borderColor: theme.colors.primary, alignItems: 'center' },
   backButtonText: { color: theme.colors.primary, fontWeight: 'bold', fontSize: 16 },
+  
   footer: { color: theme.colors.border, textAlign: 'center', fontSize: 12, paddingTop: 20 },
 });
